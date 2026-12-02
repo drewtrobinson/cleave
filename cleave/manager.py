@@ -266,13 +266,13 @@ class Manager:
                 d = asdict(job)
                 d.pop("headers")
                 d.pop("cookies")
-                d.update(speed=0.0, eta=None, connections=0, segments=[], workers=[], sources=[])
+                d.update(speed=0.0, eta=None, connections=0, segments=[], workers=[], sources=[], conn_limit=None)
                 dl = self._dl.get(jid)
                 if dl:
                     p = dl.progress()
                     d.update(size=p.size, downloaded=p.downloaded, speed=p.speed, eta=p.eta,
                              connections=p.connections, segments=p.segments, workers=p.workers,
-                             sources=getattr(p, "sources", []),
+                             sources=getattr(p, "sources", []), conn_limit=getattr(p, "conn_limit", None),
                              filename=p.filename or job.filename, path=p.path or job.path,
                              resumable=p.resumable, phase=p.status)
                 out.append(d)
@@ -410,6 +410,10 @@ class Manager:
                 if d.filename:
                     job.filename = d.filename
                 self._dl.pop(job.id, None)
+                mine = self._download_hosts(d)
+                for other in self._dl.values():
+                    if hasattr(other, "allow_more") and self._download_hosts(other) & mine:
+                        other.allow_more()
             self._save()
             if scan_now:
                 self._scan(job)

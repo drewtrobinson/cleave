@@ -381,6 +381,7 @@ class Progress:
     resumable: bool = False
     workers: list = field(default_factory=list)   # [(connection_no, start, end, pos, host), ...] active only
     sources: list = field(default_factory=list)   # [(host, bytes, alive), ...] when mirrors are used
+    conn_limit: int | None = None                 # connections the server is accepting, when it limits them
 
 
 class _Retire(Exception):
@@ -400,6 +401,8 @@ def busy_like(error: str | None) -> bool:
 
 
 class Download:
+    probe_up = 45.0  # seconds before trying one more connection after a server turned some away
+
     def __init__(self, url: str, dest_dir: str = ".", filename: str | None = None,
                  connections: int = 8, headers: dict | None = None,
                  limiter: RateLimiter | None = None, timeout: float = 20,
@@ -457,11 +460,12 @@ class Download:
                               getattr(self._worker_src.get(s.owner), "host", ""))
                              for s in self.segments if s.owner is not None)
             sources = [(src.host, src.bytes, src.alive) for src in self.sources] if len(self.sources) > 1 else []
+            limit = self.conn_cap if self.conn_cap is not None and self.conn_cap < self.max_connections else None
             eta = None
             if self.size and self.speed > 0:
                 eta = (self.size - self.downloaded) / self.speed
             return Progress(self.status, self.filename, self.path, self.size, self.downloaded,
-                            self.speed, eta, self.active, segs, self.error, self.ranged, workers, sources)
+                            self.speed, eta, self.active, segs, self.error, self.ranged, workers, sources, limit)
 
     def run(self) -> str:
         """Blocking. Returns the final path. Raises DownloadError on failure.
@@ -472,6 +476,11 @@ class Download:
         self.conn_cap = None          # connections the server turned out to allow (None = no limit seen)
         self._alive: set = set()      # worker ids still running
         self._last_data: dict = {}    # worker id -> time it last received data
+        self._ever_data: set = set()  # worker ids that have received data at least once
+        self._probe_wait = self.probe_up
+        self._cap_changed = 0.0
+        self._yielded = False         # gave a connection to another download from the same server
+        self._probes: set = set()     # worker ids started to test whether the server takes one more
         try:
             try:
                 self._run()
@@ -620,10 +629,20 @@ class Download:
             time.sleep(0.02)  # stagger: each new connection splits the then-largest segment
 
         last_t, last_b, last_save = time.monotonic(), self.downloaded, 0.0
+        next_wid = n
         while any(w.is_alive() for w in workers):
             for w in workers:
                 w.join(0.25)
             now = time.monotonic()
+            if self._should_add_connection(now, n):
+                with self._lock:
+                    self.conn_cap += 1
+                    self._cap_changed = now
+                self._probes.add(next_wid)
+                t = threading.Thread(target=self._worker, args=(next_wid,), daemon=True)
+                next_wid += 1
+                workers.append(t)
+                t.start()
             dt = now - last_t
             if dt >= 0.5:
                 inst = (self.downloaded - last_b) / dt
@@ -727,8 +746,37 @@ class Download:
         with self._lock:
             if len(self._alive) <= 1:
                 return False
-            self.conn_cap = len(self._alive) - 1
+            self._lower_cap(len(self._alive) - 1)
+            self._yielded = True
             return True
+
+    def allow_more(self):
+        """Another download from the same server finished: connections may be added again."""
+        with self._lock:
+            if self._yielded:
+                self._yielded = False
+                self._probe_wait = self.probe_up
+                self._cap_changed = 0.0  # try straight away
+
+    def _lower_cap(self, n):
+        if self.conn_cap is None:
+            self._probe_wait = self.probe_up
+        self.conn_cap = max(1, min(self.conn_cap or 10**6, n))
+        self._cap_changed = time.monotonic()
+
+    def _should_add_connection(self, now: float, wanted: int) -> bool:
+        """After a server turned connections away, try one more now and then: some
+        servers only refuse a burst of new connections, or allow more later."""
+        if self._stop.is_set() or self._fatal is not None:
+            return False
+        with self._lock:
+            cap = self.conn_cap
+            if cap is None or cap >= wanted or self._yielded or len(self._alive) < cap:
+                return False
+            if now - self._cap_changed < self._probe_wait:
+                return False
+            left = max((s.remaining for s in self.segments if not s.done), default=0)
+            return left >= 4 * MIN_SPLIT
 
     def _should_retire(self, wid: int) -> bool:
         with self._lock:
@@ -863,13 +911,17 @@ class Download:
                     conn.close()
                     # Only a connection that got no answer at all means "too many connections";
                     # one that drops partway through is just retried as usual.
-                    if (seg.pos == start_pos and _TURNED_AWAY_RE.search(str(e)) and self._others_receiving(wid)
-                            and len(self._alive) > 1 and len([s for s in self.sources if s.alive]) <= 1):
-                        # Other connections are getting data but this one was turned away:
-                        # the server limits connections per user. Step aside instead of failing.
+                    if (seg.pos == start_pos and wid not in self._ever_data and _TURNED_AWAY_RE.search(str(e))
+                            and self._others_receiving(wid) and len(self._alive) > 1
+                            and len([s for s in self.sources if s.alive]) <= 1):
+                        # Other connections are getting data but this new one was turned away:
+                        # the server limits connections per user. Step aside instead of failing;
+                        # the monitor tries one more connection again later.
                         with self._lock:
                             seg.owner = None
-                            self.conn_cap = max(1, min(self.conn_cap or 10**6, len(self._alive) - 1))
+                            if wid in self._probes:  # a failed attempt to add one: wait longer next time
+                                self._probe_wait = min(self._probe_wait * 2, 600.0)
+                            self._lower_cap(len(self._alive) - 1)
                         break
                     with self._lock:
                         seg.owner = None
@@ -961,6 +1013,10 @@ class Download:
                 self.downloaded += n
                 src.bytes += n
                 self._last_data[seg.owner] = time.monotonic()
+                if seg.owner not in self._ever_data:
+                    self._ever_data.add(seg.owner)
+                    if seg.owner in self._probes:
+                        self._probe_wait = self.probe_up  # the server took the extra connection
             if self.conn_cap is not None and self._should_retire(seg.owner):
                 conn.close()
                 raise _Retire()

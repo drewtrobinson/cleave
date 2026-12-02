@@ -221,7 +221,9 @@ def meta(j) -> list[tuple[str, str]]:
         if j.get("eta") is not None and fmt_left(j.get("eta")):
             parts.append((fmt_left(j["eta"]), "muted"))
         n = j.get("connections") or 0
-        if n > 1:
+        if j.get("conn_limit"):
+            parts.append((f"{n} connection{'s' if n != 1 else ''} · the server limits them", "muted"))
+        elif n > 1:
             parts.append((f"{n} connections", "muted"))
         return parts
     if st == "queued":
@@ -1112,6 +1114,9 @@ class DetailPane(tk.Frame):
             bits.append("can resume")
         elif j["status"] in ("downloading", "paused", "completed") and j.get("size") is not None:
             bits.append("can't resume (the server doesn't allow it)")
+        if j.get("conn_limit") and j["status"] == "downloading":
+            bits.append(f"the server is only accepting {j['conn_limit']} connection"
+                        f"{'s' if j['conn_limit'] != 1 else ''} right now; Cleave keeps trying for more")
         srcs = j.get("sources") or []
         if len(srcs) > 1:
             bits.append(f"from {len(srcs)} mirrors")
