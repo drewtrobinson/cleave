@@ -37,6 +37,11 @@ Browser extension (Chrome, Edge, Brave)
   running. Click the extension's icon to download videos playing on a page,
   or right-click a page > "Download all links with Cleave".
 
+New in 1.5.1
+  - When a server turns extra connections away, Cleave no longer stays on one
+    connection for the rest of the download: it keeps trying to add more and
+    the card says when the server is limiting them.
+
 New in 1.5
   - A new look: an add bar instead of a toolbar, download cards with a split
     progress bar, details that open inside a card, filters and search, and
