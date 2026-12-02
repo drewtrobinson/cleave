@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cleave"
+version = "1.5.0"
+description = "Cleave: a segmented, resumable download manager"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+tray = ["pystray", "pillow"]
+video = ["cryptography"]
+
+[project.scripts]
+cleave = "cleave.cli:main"
+
+[project.gui-scripts]
+cleave-gui = "cleave.gui:main"
+
+[tool.setuptools]
+packages = ["cleave"]
+
+[tool.setuptools.package-data]
+cleave = ["dashboard.html", "cleave.ico", "icon.png"]
