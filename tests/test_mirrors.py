@@ -6,6 +6,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -157,6 +158,31 @@ class ConnectionLimitTests(unittest.TestCase):
         self.assertEqual(sha(path), self.cfg.sha256)
         self.assertIsNotNone(d.conn_cap)
         self.assertLessEqual(d.conn_cap, 3)
+
+    def test_connections_come_back(self):
+        """A server that turns extra connections away at first (or for a while) and then
+        allows them: Cleave must climb back up instead of staying on one connection."""
+        self.cfg = rangeserver.Config(size=24 * MB)
+        self.cfg.max_conns, self.cfg.hang_secs = 1, 3
+        self.cfg.per_conn_rate = 768 * 1024
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.srv, base = rangeserver.start(self.cfg)
+        d = Download(base + "/file.bin", self.dir, connections=6, timeout=1.5)
+        d.probe_up = 1.0
+        seen = []
+        t = threading.Thread(target=lambda: seen.append(d.run()), daemon=True)
+        t.start()
+        end = time.time() + 15
+        while time.time() < end and d.conn_cap != 1:
+            time.sleep(0.05)
+        self.assertEqual(d.conn_cap, 1, "the extra connections should step aside at first")
+        self.assertEqual(d.progress().conn_limit, 1)
+        self.cfg.max_conns = None   # the server now allows more
+        t.join(90)
+        self.assertTrue(seen, "download didn't finish")
+        self.assertEqual(sha(seen[0]), self.cfg.sha256)
+        self.assertGreaterEqual(self.cfg.peak, 3, "Cleave should have added connections again")
 
     def test_second_file_from_same_server(self):
         # the first download uses every connection the server allows, in long pieces,
