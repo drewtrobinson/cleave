@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cleave</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2230; --mute:#6b7280; --line:#e5e7eb;
+          --done:#2f6fdf; --todo:#e8ecf3; --start:#e0457b; --ok:#1f9d55; --bad:#c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161b; --card:#1c1f26; --ink:#e7e9ee; --mute:#9aa1ad; --line:#2a2e37;
+            --done:#5b8ff0; --todo:#2a2f3a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; gap:12px; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line); background:var(--card); flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0 12px 0 0; letter-spacing:.2px; }
+  form { display:flex; gap:8px; flex:1; min-width:280px; }
+  input { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
+  input[name=url] { flex:1; }
+  button { font:inherit; padding:7px 12px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--done); border-color:var(--done); color:#fff; }
+  .settings { display:flex; gap:8px; align-items:center; color:var(--mute); }
+  .settings input { width:90px; }
+  main { padding:16px 20px; display:grid; gap:10px; }
+  .job { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .row { display:flex; gap:12px; align-items:baseline; }
+  .name { font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { color:var(--mute); font-variant-numeric: tabular-nums; font-size:13px; }
+  .status { font-size:12px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); color:var(--mute); }
+  .status.completed { color:var(--ok); border-color:var(--ok); }
+  .status.error { color:var(--bad); border-color:var(--bad); }
+  canvas { width:100%; height:14px; display:block; margin:8px 0 6px; border-radius:3px; }
+  .actions button { padding:3px 9px; font-size:12px; }
+  .err { color:var(--bad); font-size:12px; margin-top:4px; }
+  .empty { color:var(--mute); text-align:center; padding:40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cleave</h1>
+  <form id="add">
+    <input name="url" placeholder="Paste a download link…" required>
+    <input name="at" placeholder="start at (HH:MM)" style="width:130px">
+    <button class="primary">Download</button>
+  </form>
+  <div class="settings">
+    Limit <input id="rate" placeholder="e.g. 2M">
+    Parallel <input id="maxa" type="number" min="1" style="width:60px">
+    <button id="save">Apply</button>
+  </div>
+</header>
+<main id="list"><div class="empty">No downloads yet.</div></main>
+<script>
+const H = {"Content-Type":"application/json","X-Cleave":"1"};
+const post = (p, b={}) => fetch(p, {method:"POST", headers:H, body:JSON.stringify(b)});
+const fmt = n => n == null ? "?" : n < 1024 ? n+" B" : n < 1048576 ? (n/1024).toFixed(1)+" KB" :
+  n < 1073741824 ? (n/1048576).toFixed(1)+" MB" : (n/1073741824).toFixed(2)+" GB";
+const fmtT = s => s == null || !isFinite(s) ? "" : s < 60 ? Math.ceil(s)+"s" : Math.floor(s/60)+"m "+Math.ceil(s%60)+"s";
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function draw(cv, job) {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  cv.width = w*dpr; cv.height = h*dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  g.fillStyle = css("--todo"); g.fillRect(0,0,w,h);
+  const size = job.size;
+  g.fillStyle = css("--done");
+  if (job.status === "completed") { g.fillRect(0,0,w,h); return; }
+  if (!size) { if (job.downloaded) g.fillRect(0,0,w*0.15,h); return; }
+  const segs = job.segments || [];
+  // blue = downloaded; white = to download; pink tick = where each segment started (like IDM)
+  for (const [s,e,p] of segs) if (p > s) g.fillRect(s/size*w, 0, Math.max(1,(p-s)/size*w), h);
+  if (!segs.length && job.downloaded) g.fillRect(0,0,job.downloaded/size*w,h);
+  g.fillStyle = css("--start");
+  for (const [s] of segs) g.fillRect(s/size*w, 0, 2, h);
+}
+
+function render(data) {
+  const list = document.getElementById("list");
+  if (!data.jobs.length) { list.innerHTML = '<div class="empty">No downloads yet.</div>'; return; }
+  list.textContent = "";
+  for (const j of data.jobs.slice().reverse()) {
+    const el = document.createElement("div"); el.className = "job";
+    const row = document.createElement("div"); row.className = "row";
+    const name = document.createElement("div"); name.className = "name";
+    name.textContent = j.filename || j.url; name.title = j.url;
+    const st = document.createElement("span"); st.className = "status " + j.status;
+    st.textContent = j.status === "scheduled" ? "at " + new Date(j.start_at*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : j.status;
+    const acts = document.createElement("span"); acts.className = "actions";
+    const btn = (label, path) => { const b = document.createElement("button"); b.textContent = label;
+      b.onclick = () => post(`/api/jobs/${j.id}/${path}`).then(tick); acts.append(b, " "); };
+    if (["downloading","queued","scheduled"].includes(j.status)) btn("Pause","pause");
+    if (["paused","error"].includes(j.status)) btn("Resume","resume");
+    btn("Remove","remove");
+    row.append(name, st, acts);
+    const cv = document.createElement("canvas");
+    const meta = document.createElement("div"); meta.className = "meta";
+    const pct = j.size ? Math.floor(100*j.downloaded/j.size)+"%  " : "";
+    meta.textContent = j.status === "downloading"
+      ? `${pct}${fmt(j.downloaded)} / ${fmt(j.size)} · ${fmt(j.speed||0)}/s · ${j.connections||0} connections · ${(j.segments||[]).length} segments · ETA ${fmtT(j.eta)}`
+      : `${pct}${fmt(j.downloaded)} / ${fmt(j.size)}`;
+    el.append(row, cv, meta);
+    if (j.error) { const e = document.createElement("div"); e.className="err"; e.textContent = j.error; el.append(e); }
+    list.append(el); draw(cv, j);
+  }
+}
+
+let first = true;
+async function tick() {
+  try {
+    const r = await fetch("/api/jobs", {headers:{"X-Cleave":"1"}}); const d = await r.json();
+    if (first) { document.getElementById("maxa").value = d.max_active;
+      document.getElementById("rate").value = d.rate ? fmt(d.rate).replace(" ","").replace("B","") : ""; first = false; }
+    render(d);
+  } catch (e) {}
+}
+document.getElementById("add").onsubmit = async ev => {
+  ev.preventDefault(); const f = ev.target;
+  await post("/api/add", {url: f.url.value.trim(), at: f.at.value.trim() || null});
+  f.url.value = ""; f.at.value = ""; tick();
+};
+document.getElementById("save").onclick = () =>
+  post("/api/settings", {rate: document.getElementById("rate").value || "0",
+                         max_active: +document.getElementById("maxa").value || 3}).then(tick);
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
