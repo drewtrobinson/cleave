@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px system-ui, sans-serif; width: 330px; margin: 0; color: #1f2328; }
+  header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; }
+  header b { flex: 1; }
+  #state { font-size: 12px; color: #666; }
+  #state.ok { color: #1f7a3a; }
+  section { padding: 10px 12px; border-bottom: 1px solid #eef0f3; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; margin: 0 0 6px; }
+  .video { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+  .video .meta { flex: 1; min-width: 0; }
+  .video .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .video .kind { font-size: 11px; color: #6b7280; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid #c8cdd3; border-radius: 5px; background: #fff; cursor: pointer; }
+  button.primary { background: #2f7fe0; border-color: #2f7fe0; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .empty { color: #6b7280; font-size: 12px; }
+  label { display: flex; gap: 8px; align-items: center; }
+  textarea { width: 100%; height: 56px; font: 11px monospace; box-sizing: border-box; margin-top: 4px; }
+  #msg { font-size: 12px; margin-top: 6px; min-height: 1em; }
+  #msg.err { color: #c62828; } #msg.ok { color: #1f7a3a; }
+  a { color: #2f7fe0; }
+  details summary { cursor: pointer; color: #6b7280; font-size: 12px; }
+</style>
+</head>
+<body>
+  <header><b>Cleave</b><span id="state">Checking…</span></header>
+  <section>
+    <h2>Videos on this page</h2>
+    <div id="videos"><div class="empty">None yet. Start playing the video, then open this again.</div></div>
+  </section>
+  <section>
+    <button id="grab">Grab all links on this page…</button>
+    <div id="msg"></div>
+  </section>
+  <section>
+    <label><input type="checkbox" id="enabled"> Send browser downloads to Cleave</label>
+    <details><summary>File types to send</summary><textarea id="types"></textarea></details>
+  </section>
+  <script src="popup.js"></script>
+</body>
+</html>

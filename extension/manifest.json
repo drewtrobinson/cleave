@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Cleave Integration",
+  "version": "1.4.1",
+  "description": "Sends downloads, videos and page links to the Cleave download manager on this computer.",
+  "permissions": [
+    "downloads",
+    "cookies",
+    "contextMenus",
+    "storage",
+    "webRequest",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Cleave",
+    "default_popup": "popup.html"
+  }
+}
