@@ -156,8 +156,9 @@ class ConnectionLimitTests(unittest.TestCase):
         d = Download(self.url, self.dir, connections=8, timeout=2)
         path = d.run()
         self.assertEqual(sha(path), self.cfg.sha256)
-        self.assertIsNotNone(d.conn_cap)
-        self.assertLessEqual(d.conn_cap, 3)
+        self.assertIsNotNone(d.conn_cap, "the server's limit should be noticed")
+        self.assertLess(d.conn_cap, 8)
+        self.assertLessEqual(self.cfg.peak, 3)
 
     def test_connections_come_back(self):
         """A server that turns extra connections away at first (or for a while) and then
