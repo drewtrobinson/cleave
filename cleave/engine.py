@@ -477,6 +477,7 @@ class Download:
         self._alive: set = set()      # worker ids still running
         self._last_data: dict = {}    # worker id -> time it last received data
         self._ever_data: set = set()  # worker ids that have received data at least once
+        self._refused: dict = {}      # worker id -> times in a row the server gave it no answer
         self._probe_wait = self.probe_up
         self._cap_changed = 0.0
         self._yielded = False         # gave a connection to another download from the same server
@@ -911,7 +912,10 @@ class Download:
                     conn.close()
                     # Only a connection that got no answer at all means "too many connections";
                     # one that drops partway through is just retried as usual.
-                    if (seg.pos == start_pos and wid not in self._ever_data and _TURNED_AWAY_RE.search(str(e))
+                    refused = seg.pos == start_pos and bool(_TURNED_AWAY_RE.search(str(e)))
+                    self._refused[wid] = self._refused.get(wid, 0) + 1 if refused else 0
+                    # a connection that has worked before gets a second chance (a hiccup isn't a limit)
+                    if (refused and (wid not in self._ever_data or self._refused[wid] >= 2)
                             and self._others_receiving(wid) and len(self._alive) > 1
                             and len([s for s in self.sources if s.alive]) <= 1):
                         # Other connections are getting data but this new one was turned away:
@@ -1013,6 +1017,7 @@ class Download:
                 self.downloaded += n
                 src.bytes += n
                 self._last_data[seg.owner] = time.monotonic()
+                self._refused[seg.owner] = 0
                 if seg.owner not in self._ever_data:
                     self._ever_data.add(seg.owner)
                     if seg.owner in self._probes:
