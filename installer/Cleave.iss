@@ -34,7 +34,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=force
 RestartApplications=no
 VersionInfoVersion={#AppVersion}
+VersionInfoProductName=Cleave
+VersionInfoProductVersion={#AppVersion}
 VersionInfoDescription=Cleave download manager setup
+; shown before installing: what Cleave connects to (SignPath Foundation asks for this)
+InfoBeforeFile=..\PRIVACY.txt
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -51,6 +55,8 @@ Type: filesandordirs; Name: "{app}\Browser Extension"
 Source: "..\dist\Cleave.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "cleave-installed"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\PRIVACY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\extension\*"; DestDir: "{app}\Browser Extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
