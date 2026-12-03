@@ -1,0 +1,31 @@
+Cleave privacy notice
+=====================
+
+Cleave collects no personal data and has no analytics or tracking.
+
+What Cleave connects to
+-----------------------
+- The addresses you download from, and any mirrors they list. That is the
+  whole point of a download manager, and you choose them.
+- GitHub, to check for a new version of Cleave: when it starts (at most once
+  a day) and whenever you press "Check now". The request asks for the latest
+  release and sends nothing about you; it identifies itself as "Cleave/1.0".
+  If you choose to install an update, it's downloaded from GitHub too.
+  GitHub's privacy statement applies:
+  https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement
+  To turn the automatic check off: Settings > Updates > untick
+  "Check for new versions automatically".
+
+That is everything. Cleave doesn't contact anything else on its own.
+
+On your own computer
+--------------------
+- Cleave answers on 127.0.0.1:9614 so its browser extension can hand it
+  downloads. Only programs on this computer can reach it, and it refuses
+  requests from web pages.
+- The optional virus scan runs the antivirus already installed on this PC
+  (Microsoft Defender or one you choose). It doesn't upload your files
+  anywhere itself.
+- Settings and the download list are kept in %APPDATA%\Cleave (installed)
+  or in "Cleave Data" next to Cleave.exe (portable). The uninstaller offers
+  to delete them.

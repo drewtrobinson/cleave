@@ -7,6 +7,8 @@ Cleave is a fast, resumable download manager. It splits every download across pa
 - **`Cleave-setup.exe`** installs Cleave like any Windows program: Start menu entry, optional desktop icon and "start when I sign in", an uninstaller in Settings ▸ Apps. No admin rights needed (it installs for you only, unless you choose everyone). Settings and the download list are kept in `%APPDATA%\Cleave`, and updates install themselves by running the new installer.
 - **`Cleave-portable.zip`**: unzip it anywhere and run `Cleave.exe`. Everything stays in a `Cleave Data` folder next to it, so it works from a USB stick.
 
+**[Code signing policy](CODE_SIGNING_POLICY.md)** · **[Privacy](PRIVACY.txt)** · **[License: MIT](LICENSE)**
+
 ## How it works
 
 The technique was made popular by Internet Download Manager (IDM), and it comes from one idea: **one file, many HTTP connections, each fetching a different byte range**. The rest of the program supports that idea.
@@ -55,7 +57,7 @@ The technique was made popular by Internet Download Manager (IDM), and it comes 
 
 ## Standalone app (Windows)
 
-Run **`build_exe.bat`** once. It needs Python only for the build. It sets up a private build environment, installs PyInstaller, pystray, Pillow and cryptography, and produces:
+Run **`build_exe.bat`** once. It needs Python only for the build. It sets up a private build environment, installs PyInstaller, pystray, Pillow, cryptography, truststore and certifi, and produces:
 
 ```
 release\Cleave\
@@ -186,3 +188,16 @@ The tests run against `tests/rangeserver.py`, a local server that supports range
 ## Extending
 
 - **Native messaging** instead of the localhost API: register a native host manifest that runs a small script forwarding to `Manager`.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for; until it's accepted, releases are unsigned). Who may commit, review and approve signing, what gets signed and how is in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+
+## Privacy
+
+Cleave collects no personal data. Besides the downloads you start, it contacts only GitHub, to check for new versions of itself, and you can turn that off in **Settings ▸ Updates**. Details: [PRIVACY.txt](PRIVACY.txt).
+
+## License
+
+Cleave is open source under the [MIT License](LICENSE). The Windows app bundles Python (PSF License) and these open-source libraries: pystray (LGPL-3.0), Pillow (MIT-CMU), cryptography (Apache-2.0 / BSD), truststore (MIT) and certifi (MPL-2.0).
+
