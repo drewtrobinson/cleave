@@ -20,6 +20,7 @@ import urllib.parse
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import tls
 from .engine import parse_rate
 from .manager import Manager
 
@@ -93,7 +94,7 @@ def make_handler(mgr: Manager, port: int, on_show=None, on_grab=None, on_quit=No
                 return self._reply(200, {"jobs": mgr.snapshot(), "rate": mgr.limiter.rate,
                                          "max_active": mgr.max_active, "time": time.time()})
             if self.path == "/api/ping":
-                return self._reply(200, {"ok": True, "app": "cleave"})
+                return self._reply(200, {"ok": True, "app": "cleave", "tls": tls.backend()})
             self._reply(404, {"error": "not found"})
 
         def do_POST(self):

@@ -36,6 +36,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+
+from . import tls
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -113,7 +115,7 @@ class Connection:
 
     def __init__(self, timeout: float = 20, ssl_context: ssl.SSLContext | None = None):
         self.timeout = timeout
-        self.ctx = ssl_context or ssl.create_default_context()
+        self.ctx = ssl_context or tls.default_context()
         self.conn: http.client.HTTPConnection | None = None
         self.key = None
         self.opened = 0  # how many TCP connections this object has made

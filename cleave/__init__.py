@@ -3,4 +3,4 @@ from .engine import Download, DownloadError, RateLimiter, probe
 from .manager import Manager
 
 __all__ = ["Download", "DownloadError", "RateLimiter", "probe", "Manager"]
-__version__ = "1.6.0"
+__version__ = "1.6.1"

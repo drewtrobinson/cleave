@@ -80,6 +80,10 @@ def check(repo: str = DEFAULT_REPO, token: str | None = None, api: str = API, ti
         _, resp = conn.request(f"{api}/repos/{repo}/releases/latest", _headers(token))
         body = resp.read(4 * 1024 * 1024)
     except (DownloadError, OSError) as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            raise UpdateError("couldn't confirm it was really GitHub answering (its certificate "
+                              "wasn't trusted). A proxy or antivirus that inspects HTTPS can "
+                              f"cause this. Details: {e}") from None
         raise UpdateError(f"couldn't reach GitHub ({e})") from None
     finally:
         conn.close()
