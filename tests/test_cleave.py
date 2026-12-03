@@ -389,7 +389,8 @@ class ApiTests(Base):
         self.mgr = Manager(self.dir)
         self.mgr.start()
         self.shown = threading.Event()
-        self.api = serve(self.mgr, self.port, on_show=self.shown.set)
+        self.quit_asked = threading.Event()
+        self.api = serve(self.mgr, self.port, on_show=self.shown.set, on_quit=self.quit_asked.set)
         threading.Thread(target=self.api.serve_forever, daemon=True).start()
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -408,6 +409,14 @@ class ApiTests(Base):
                 return r.status, json.load(r) if r.headers.get_content_type() == "application/json" else r.read()
         except urllib.error.HTTPError as e:
             return e.code, None
+
+    def test_quit_is_for_local_programs_only(self):
+        code, _ = self.call("/api/quit", {}, {"X-Cleave": "1", "Origin": "chrome-extension://abcdefghijklmnop"})
+        self.assertEqual(code, 403)
+        self.assertFalse(self.quit_asked.is_set())
+        code, _ = self.call("/api/quit", {}, {"X-Cleave": "1"})  # what Cleave.exe --quit sends
+        self.assertEqual(code, 200)
+        self.assertTrue(self.quit_asked.is_set())
 
     def test_extension_can_add(self):
         code, body = self.call("/api/add", {

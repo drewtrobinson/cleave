@@ -45,6 +45,8 @@ class FakeGitHub:
     def __init__(self, version="9.9.9", private=False, with_asset=True):
         self.version, self.private, self.with_asset = version, private, with_asset
         self.zip = make_zip()
+        self.setup = b"MZ pretend installer " * 2000
+        self.setup_digest = None  # None = the real sha256
         self.cdn_saw_auth = []
         fake = self
 
@@ -61,7 +63,7 @@ class FakeGitHub:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                body = fake.zip
+                body = fake.setup if "/setup" in self.path else fake.zip
                 rng = self.headers.get("Range")
                 if rng:
                     a, _, b = rng.split("=")[1].partition("-")
@@ -100,14 +102,20 @@ class FakeGitHub:
                 if auth and auth != "Bearer good-token":
                     return self.reply(401, {"message": "Bad credentials"})
                 if self.path == "/repos/me/cleave/releases/latest":
+                    import hashlib
                     assets = [{"name": "Cleave-portable.zip", "size": len(fake.zip),
-                               "url": f"http://127.0.0.1:{fake.api_port}/repos/me/cleave/releases/assets/1"}]
+                               "url": f"http://127.0.0.1:{fake.api_port}/repos/me/cleave/releases/assets/1"},
+                              {"name": "Cleave-setup.exe", "size": len(fake.setup),
+                               "digest": "sha256:" + (fake.setup_digest or hashlib.sha256(fake.setup).hexdigest()),
+                               "url": f"http://127.0.0.1:{fake.api_port}/repos/me/cleave/releases/assets/2"}]
                     return self.reply(200, {"tag_name": f"v{fake.version}", "name": f"Cleave {fake.version}",
                                             "body": "New things", "html_url": "https://github.com/me/cleave/releases/x",
                                             "assets": assets if fake.with_asset else []})
                 if self.path == "/repos/me/cleave/releases/assets/1":
                     assert self.headers.get("Accept") == "application/octet-stream"
                     return self.reply(302, headers={"Location": f"http://localhost:{fake.cdn_port}/signed/zip?sig=1"})
+                if self.path == "/repos/me/cleave/releases/assets/2":
+                    return self.reply(302, headers={"Location": f"http://localhost:{fake.cdn_port}/signed/setup?sig=1"})
                 self.reply(404)
 
         self.api, self.api_port = start(API)
@@ -117,6 +125,57 @@ class FakeGitHub:
         for s in (self.api, self.cdn):
             s.shutdown()
             s.server_close()
+
+
+class InstalledTests(unittest.TestCase):
+    """A copy installed with Cleave-setup.exe: data in the user profile, updates via the installer."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_installed_copy_downloads_the_installer(self):
+        gh = FakeGitHub()
+        try:
+            rel = updater.check("me/cleave", api=gh.base)
+            self.assertTrue(rel.setup_url and rel.setup_sha256)
+            staged = updater.download_setup(rel, workdir=self.tmp)
+            with open(staged["setup"], "rb") as f:
+                self.assertEqual(f.read(), gh.setup)
+            self.assertTrue(staged["setup"].endswith("Cleave-setup.exe"))
+            gh.setup_digest = "0" * 64  # a damaged or tampered installer is refused
+            with self.assertRaises(updater.UpdateError):
+                updater.download_setup(updater.check("me/cleave", api=gh.base), workdir=self.tmp)
+        finally:
+            gh.close()
+
+    def test_run_setup_is_silent(self):
+        from unittest import mock
+        with mock.patch.object(updater.subprocess, "Popen") as popen:
+            updater.run_setup(os.path.join(self.tmp, "Cleave-setup.exe"))
+        args = popen.call_args[0][0]
+        self.assertTrue(args[0].endswith("Cleave-setup.exe"))
+        self.assertIn("/SILENT", args)
+        self.assertIn("/CLOSEAPPLICATIONS", args)
+
+    def test_data_location(self):
+        from unittest import mock
+        from cleave import paths
+        exe = os.path.join(self.tmp, "app", "Cleave.exe")
+        os.makedirs(os.path.dirname(exe))
+        home = os.path.join(self.tmp, "home")
+        env = {"APPDATA": home, "HOME": home, "USERPROFILE": home}
+        with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", exe), \
+                mock.patch.dict(os.environ, env):
+            self.assertFalse(paths.is_installed())
+            self.assertEqual(paths.data_dir(), os.path.join(self.tmp, "app", "Cleave Data"))  # portable
+            open(os.path.join(self.tmp, "app", paths.INSTALLED_MARKER), "w").close()
+            self.assertTrue(paths.is_installed())
+            self.assertIsNone(paths.portable_dir())
+            self.assertEqual(paths.data_dir(), paths.user_dir())  # installed: the user profile
+            self.assertTrue(paths.data_dir().startswith(home))
 
 
 class VersionTests(unittest.TestCase):
