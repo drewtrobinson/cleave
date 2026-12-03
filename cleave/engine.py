@@ -402,6 +402,7 @@ def busy_like(error: str | None) -> bool:
 
 class Download:
     probe_up = 45.0  # seconds before trying one more connection after a server turned some away
+    probe_max = 600.0  # longest wait between tries after repeated refusals
 
     def __init__(self, url: str, dest_dir: str = ".", filename: str | None = None,
                  connections: int = 8, headers: dict | None = None,
@@ -924,7 +925,7 @@ class Download:
                         with self._lock:
                             seg.owner = None
                             if wid in self._probes:  # a failed attempt to add one: wait longer next time
-                                self._probe_wait = min(self._probe_wait * 2, 600.0)
+                                self._probe_wait = min(self._probe_wait * 2, self.probe_max)
                             self._lower_cap(len(self._alive) - 1)
                         break
                     with self._lock:
