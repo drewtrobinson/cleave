@@ -474,5 +474,25 @@ class ApiTests(Base):
         self.assertEqual(self.mgr.limiter.rate, 2 * MB)
 
 
+class TlsTests(unittest.TestCase):
+    def test_certificates_are_checked_by_the_system(self):
+        import ssl
+        from cleave import tls
+        ctx = tls.default_context()
+        self.assertIs(ctx, tls.default_context(), "one shared context")
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+        try:
+            import truststore  # noqa: F401
+        except ImportError:
+            self.skipTest("truststore not installed")
+        self.assertEqual(tls.backend(), "system")
+
+    def test_connections_use_it(self):
+        from cleave import tls
+        from cleave.engine import Connection
+        self.assertIs(Connection().ctx, tls.default_context())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
