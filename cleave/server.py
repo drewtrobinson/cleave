@@ -97,13 +97,21 @@ def make_handler(mgr: Manager, port: int, on_show=None, on_grab=None, on_quit=No
             self._reply(404, {"error": "not found"})
 
         def do_POST(self):
+            # Read the body before answering, even to refuse: replying with unread data
+            # left on the socket makes Windows reset the connection, and the caller sees
+            # an error instead of the answer.
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0 or n > 16 * 1024 * 1024:
+                self.close_connection = True
+                return self._reply(413 if n > 0 else 400, {"error": "too large" if n > 0 else "bad length"})
+            raw = self.rfile.read(n) if n else b""
             if not self._host_ok() or not self._origin_ok() or self.headers.get("X-Cleave") != "1":
                 return self._reply(403, {"error": "forbidden"})
             try:
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > 16 * 1024 * 1024:
-                    return self._reply(413, {"error": "too large"})
-                body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                body = json.loads(raw or b"{}")
             except ValueError:
                 return self._reply(400, {"error": "bad json"})
             try:
