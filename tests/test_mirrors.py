@@ -162,28 +162,31 @@ class ConnectionLimitTests(unittest.TestCase):
 
     def test_connections_come_back(self):
         """A server that turns extra connections away at first (or for a while) and then
-        allows them: Cleave must climb back up instead of staying on one connection."""
-        self.cfg = rangeserver.Config(size=24 * MB)
+        allows them: Cleave must climb back up instead of staying where it dropped to."""
+        self.cfg = rangeserver.Config(size=64 * MB)
         self.cfg.max_conns, self.cfg.hang_secs = 1, 3
         self.cfg.per_conn_rate = 768 * 1024
         self.srv.shutdown()
         self.srv.server_close()
         self.srv, base = rangeserver.start(self.cfg)
-        d = Download(base + "/file.bin", self.dir, connections=6, timeout=1.5)
+        d = Download(base + "/file.bin", self.dir, connections=8, timeout=1.5)
         d.probe_up = 1.0
         seen = []
         t = threading.Thread(target=lambda: seen.append(d.run()), daemon=True)
         t.start()
-        end = time.time() + 15
-        while time.time() < end and not (d.conn_cap is not None and d.conn_cap <= 2):
+        end = time.time() + 40
+        while time.time() < end and not (d.conn_cap is not None and d.conn_cap <= 3):
             time.sleep(0.05)
-        self.assertLessEqual(d.conn_cap or 99, 2, "the extra connections should step aside at first")
+        low = d.conn_cap
+        self.assertIsNotNone(low, "the server's limit should be noticed")
+        self.assertLessEqual(low, 3, "the extra connections should step aside")
         self.assertIsNotNone(d.progress().conn_limit, "the card should say the server limits connections")
         self.cfg.max_conns = None   # the server now allows more
-        t.join(90)
+        self.cfg.peak = 0
+        t.join(120)
         self.assertTrue(seen, "download didn't finish")
         self.assertEqual(sha(seen[0]), self.cfg.sha256)
-        self.assertGreaterEqual(self.cfg.peak, 3, "Cleave should have added connections again")
+        self.assertGreaterEqual(self.cfg.peak, low + 2, "Cleave should have added connections again")
 
     def test_second_file_from_same_server(self):
         # the first download uses every connection the server allows, in long pieces,
