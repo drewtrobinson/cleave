@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "cleave-exe": the program, Cleave.exe.
+     The workflow uploads it zipped (actions/upload-artifact), hence <zip-file>.
+     Every signed file must say it is Cleave, at this release's version. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Cleave.exe" product-name="Cleave" product-version="${version}"
+             file-version="${version}" original-filename="Cleave.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
