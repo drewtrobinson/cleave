@@ -171,6 +171,7 @@ class ConnectionLimitTests(unittest.TestCase):
         self.srv, base = rangeserver.start(self.cfg)
         d = Download(base + "/file.bin", self.dir, connections=8, timeout=1.5)
         d.probe_up = 1.0
+        d.probe_max = 2.0   # failed tries before the limit lifts mustn't push the next one past the end
         seen = []
         t = threading.Thread(target=lambda: seen.append(d.run()), daemon=True)
         t.start()
