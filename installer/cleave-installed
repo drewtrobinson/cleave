@@ -1,0 +1,2 @@
+This file tells Cleave it was installed with Cleave-setup.exe (not the portable zip):
+its settings and download list are kept in %APPDATA%\Cleave, and updates run the new installer.
