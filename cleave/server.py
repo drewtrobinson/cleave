@@ -41,7 +41,7 @@ def parse_at(text: str | None) -> float | None:
     return t.timestamp()
 
 
-def make_handler(mgr: Manager, port: int, on_show=None, on_grab=None):
+def make_handler(mgr: Manager, port: int, on_show=None, on_grab=None, on_quit=None):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     own_origins = {f"http://{h}" for h in allowed_hosts}
 
@@ -164,6 +164,13 @@ def make_handler(mgr: Manager, port: int, on_show=None, on_grab=None):
                         "userAgent": str(body.get("userAgent") or ""),
                     })
                     return self._reply(200, {"ok": True})
+                if self.path == "/api/quit":  # the installer or uninstaller closing Cleave
+                    if self.headers.get("Origin"):  # programs on this PC only, never a browser
+                        return self._reply(403, {"error": "not allowed"})
+                    if on_quit is None:
+                        return self._reply(404, {"error": "no window"})
+                    on_quit()
+                    return self._reply(200, {"ok": True})
                 if self.path == "/api/show":  # a second launch asks the running app to show itself
                     if on_show is None:
                         return self._reply(404, {"error": "no window"})
@@ -182,7 +189,7 @@ def make_handler(mgr: Manager, port: int, on_show=None, on_grab=None):
     return H
 
 
-def serve(mgr: Manager, port: int = DEFAULT_PORT, on_show=None, on_grab=None) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(mgr, port, on_show, on_grab))
+def serve(mgr: Manager, port: int = DEFAULT_PORT, on_show=None, on_grab=None, on_quit=None) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(mgr, port, on_show, on_grab, on_quit))
     srv.daemon_threads = True
     return srv

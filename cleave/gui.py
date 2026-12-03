@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import __version__, autostart, scanner, updater
+from . import __version__, autostart, paths, scanner, updater
 from . import server as api
 from .automation import (ACTION_LABELS, ClipboardWatcher, QueueWatcher, effective_rate,
                          run_power_action, supported_actions)
@@ -33,7 +33,7 @@ from .filetypes import CAT_ORDER, CATEGORIES, category_of, name_from_url, stream
 from .grabber import clean_links, fetch_links
 from .engine import STATE_SUFFIX, probe, sanitize_filename
 from .manager import Manager
-from .instance import acquire_single_instance, ask_running_instance_to_show
+from .instance import acquire_single_instance, ask_running_instance, ask_running_instance_to_show
 from .paths import data_dir
 from .theme import CHOICES as THEME_CHOICES, DARK, LIGHT, P, set_dark_titlebar, wants_dark
 from .stream import (F, Button, CardList, Field, FilterBar, ToastHost, Tooltip, badge_colors, ext_label,
@@ -560,7 +560,7 @@ class OptionsDialog(Dialog):
         if notes:
             ttk.Label(g, text=" ".join(notes), foreground=P["warn"]).grid(
                 row=8, column=0, columnspan=2, sticky="w")
-        if sys.platform.startswith("win"):
+        if sys.platform.startswith("win") and not paths.is_installed():  # the installer makes these
             ttk.Button(g, text="Add Cleave to Desktop and Start menu",
                        command=self._shortcuts).grid(row=9, column=0, sticky="w", pady=(10, 0))
 
@@ -1139,8 +1139,12 @@ class UpdateDialog(Dialog):
                 q.put(("pct", 100 * p.downloaded / p.size))
 
         def work():
-            q.put(("done", _try(lambda: updater.download_and_stage(self.release, token, on_progress=progress,
+            if paths.is_installed():  # installed copies update by running the new installer
+                q.put(("done", _try(lambda: updater.download_setup(self.release, token, on_progress=progress,
                                                                    workdir=self.app.config_dir))))
+            else:
+                q.put(("done", _try(lambda: updater.download_and_stage(
+                    self.release, token, on_progress=progress, workdir=self.app.config_dir))))
         threading.Thread(target=work, daemon=True).start()
 
         def poll():
@@ -1280,7 +1284,8 @@ class App:
             return
         try:
             self.api = api.serve(self.mgr, int(s["api_port"]), on_show=lambda: self.events.put("open"),
-                                 on_grab=lambda payload: self.events.put(("grab", payload)))
+                                 on_grab=lambda payload: self.events.put(("grab", payload)),
+                                 on_quit=lambda: self.events.put("quit"))
             threading.Thread(target=self.api.serve_forever, daemon=True).start()
             self.api_status = f"Browser integration is on (port {s['api_port']})."
         except OSError:
@@ -1792,6 +1797,16 @@ class App:
             self.ft_update.pack_forget()
 
     def install_update(self, staged: dict):
+        if "setup" in staged:  # installed copy: the installer replaces Cleave and starts it again
+            self.save_settings()
+            self.mgr._save()
+            try:
+                updater.run_setup(staged["setup"])
+            except Exception as e:  # noqa: BLE001
+                messagebox.showerror(APP, f"Couldn't start the installer:\n{e}")
+                return
+            self.quit(confirm=False)
+            return
         try:
             updater.swap_in(staged)
         except Exception as e:  # noqa: BLE001
@@ -2187,6 +2202,9 @@ class App:
                     continue
                 if ev == "open":
                     self.show()
+                elif ev == "quit":  # the installer or uninstaller is closing Cleave
+                    self.quit(confirm=False)
+                    return
                 elif ev == "add":
                     self.add_url()
                 elif ev == "stop_all":
@@ -2257,6 +2275,15 @@ def main(argv=None) -> int:
         except Exception:  # noqa: BLE001
             pass
     config_dir = data_dir()
+    if "--quit" in argv:  # used by the installer and uninstaller: close a running Cleave cleanly
+        if acquire_single_instance(config_dir):
+            return 0  # none running
+        ask_running_instance(config_dir, "quit")
+        for _ in range(40):
+            time.sleep(0.25)
+            if acquire_single_instance(config_dir):
+                break
+        return 0
     after_update = "--after-update" in argv
     acquired = acquire_single_instance(config_dir)
     if not acquired and after_update:  # the previous version is still closing down

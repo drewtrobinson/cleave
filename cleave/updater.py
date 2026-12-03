@@ -27,6 +27,7 @@ from .engine import Connection, Download, DownloadError
 
 API = "https://api.github.com"
 ASSET_NAME = "Cleave-portable.zip"
+SETUP_NAME = "Cleave-setup.exe"     # used instead of the zip by an installed copy
 DEFAULT_REPO = "drewtrobinson/cleave"
 OLD_REPOS = ("brasslanterngames-bot/cleave",)  # where releases used to come from (private)
 
@@ -50,6 +51,9 @@ class Release:
     page_url: str
     asset_url: str | None       # API URL of the zip (works for private repos with a token)
     asset_size: int | None
+    setup_url: str | None = None
+    setup_size: int | None = None
+    setup_sha256: str | None = None  # from GitHub's asset digest, when it gives one
 
     @property
     def newer(self) -> bool:
@@ -92,16 +96,48 @@ def check(repo: str = DEFAULT_REPO, token: str | None = None, api: str = API, ti
         data = json.loads(body)
     except ValueError:
         raise UpdateError("GitHub sent an unreadable answer") from None
-    asset = next((a for a in data.get("assets", []) if a.get("name") == ASSET_NAME), None)
+    assets = {a.get("name"): a for a in data.get("assets", []) if isinstance(a, dict)}
+    asset, setup = assets.get(ASSET_NAME), assets.get(SETUP_NAME)
+    digest = (setup or {}).get("digest") or ""
     tag = data.get("tag_name") or ""
     return Release(version=tag.lstrip("vV"), name=data.get("name") or tag, notes=data.get("body") or "",
                    page_url=data.get("html_url") or f"https://github.com/{repo}/releases",
-                   asset_url=asset.get("url") if asset else None, asset_size=asset.get("size") if asset else None)
+                   asset_url=asset.get("url") if asset else None, asset_size=asset.get("size") if asset else None,
+                   setup_url=setup.get("url") if setup else None, setup_size=setup.get("size") if setup else None,
+                   setup_sha256=digest[7:].lower() if digest.lower().startswith("sha256:") else None)
 
 
 def can_self_update() -> bool:
     """Only the standalone Cleave.exe replaces itself; source installs just get told."""
     return bool(getattr(sys, "frozen", False))
+
+
+def download_setup(release: Release, token: str | None = None, on_progress=None,
+                   workdir: str | None = None) -> dict:
+    """For an installed copy: download the new installer (checked against GitHub's
+    checksum when there is one). Returns {"setup": path}."""
+    if not release.setup_url:
+        raise UpdateError(f"the release has no {SETUP_NAME} yet (the build may still be running)")
+    tmp = tempfile.mkdtemp(prefix="cleave-update-", dir=workdir)
+    d = Download(release.setup_url, tmp, SETUP_NAME, connections=4,
+                 headers=_headers(token, "application/octet-stream"), on_progress=on_progress,
+                 checksum=("sha256", release.setup_sha256) if release.setup_sha256 else None)
+    try:
+        path = d.run()
+    except DownloadError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise UpdateError(str(e)) from None
+    if d.status != "completed":
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise UpdateError("the download was interrupted")
+    return {"setup": path}
+
+
+def run_setup(path: str) -> None:
+    """Start the installer without questions; it replaces Cleave and starts it again."""
+    flags = 0x00000008 | 0x00000200 if sys.platform.startswith("win") else 0  # DETACHED | NEW_PROCESS_GROUP
+    subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
+                     close_fds=True, creationflags=flags, cwd=os.path.dirname(path))
 
 
 def download_and_stage(release: Release, token: str | None = None, exe_path: str | None = None,

@@ -1,9 +1,10 @@
 """Where Cleave keeps its settings and queue.
 
-* Standalone Cleave.exe: a "Cleave Data" folder next to the exe (portable —
-  copy the folder to a USB stick and everything comes along). If that
-  folder can't be written (e.g. the exe sits in Program Files), it falls back
-  to the per-user location below.
+* Portable Cleave.exe: a "Cleave Data" folder next to the exe (copy the
+  folder to a USB stick and everything comes along). If that folder can't be
+  written, it falls back to the per-user location below.
+* Installed with Cleave-setup.exe (the installer leaves a marker file next to
+  the exe): the per-user location below, like any installed program.
 * Running from source: %APPDATA%\\Cleave on Windows, ~/.cleave elsewhere.
 
 Settings from the old name (PyDM, ~/.pydm) are copied over once.
@@ -39,8 +40,17 @@ def user_dir() -> str:
     return os.path.join(os.path.expanduser("~"), ".cleave")
 
 
+INSTALLED_MARKER = "cleave-installed"
+
+
+def is_installed() -> bool:
+    """True for a copy put in place by the installer (not the portable zip)."""
+    return is_frozen() and os.path.exists(
+        os.path.join(os.path.dirname(os.path.abspath(sys.executable)), INSTALLED_MARKER))
+
+
 def portable_dir() -> str | None:
-    if not is_frozen():
+    if not is_frozen() or is_installed():
         return None
     return os.path.join(os.path.dirname(os.path.abspath(sys.executable)), f"{APP_NAME} Data")
 
