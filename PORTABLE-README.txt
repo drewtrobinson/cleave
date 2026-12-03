@@ -37,6 +37,10 @@ Browser extension (Chrome, Edge, Brave)
   running. Click the extension's icon to download videos playing on a page,
   or right-click a page > "Download all links with Cleave".
 
+New in 1.6
+  - There's now also an installer, Cleave-setup.exe, for a normal Start menu
+    install with an uninstaller. This portable version keeps working as before.
+
 New in 1.5.1
   - When a server turns extra connections away, Cleave no longer stays on one
     connection for the rest of the download: it keeps trying to add more and

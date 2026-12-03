@@ -2,7 +2,10 @@
 
 Cleave is a fast, resumable download manager. It splits every download across parallel connections, keeps a queue, catches downloads and videos from your browser, and resumes where it left off. The engine uses only the Python standard library (3.9+) and runs on Windows, macOS and Linux; the standalone Windows app is one portable `Cleave.exe` with a system tray icon.
 
-**Get it:** download `Cleave-portable.zip` from the [latest release](https://github.com/drewtrobinson/cleave/releases/latest), unzip it anywhere and run `Cleave.exe`.
+**Get it** from the [latest release](https://github.com/drewtrobinson/cleave/releases/latest), either way:
+
+- **`Cleave-setup.exe`** installs Cleave like any Windows program: Start menu entry, optional desktop icon and "start when I sign in", an uninstaller in Settings ▸ Apps. No admin rights needed (it installs for you only, unless you choose everyone). Settings and the download list are kept in `%APPDATA%\Cleave`, and updates install themselves by running the new installer.
+- **`Cleave-portable.zip`**: unzip it anywhere and run `Cleave.exe`. Everything stays in a `Cleave Data` folder next to it, so it works from a USB stick.
 
 ## How it works
 
@@ -158,7 +161,7 @@ File names are sanitised so a server can't write outside the download folder. Th
 ## Tests
 
 ```bash
-python -m unittest tests.test_cleave tests.test_features tests.test_updates tests.test_mirrors -v   # 86 tests
+python -m unittest tests.test_cleave tests.test_features tests.test_updates tests.test_mirrors -v   # 91 tests
 xvfb-run python tests/gui_check.py         # drives the real window, incl. tray, themes, updates, mirrors, scanning (85 checks)
 xvfb-run python tests/extension_check.py   # loads the extension in real Chrome (13 checks)
 ```
