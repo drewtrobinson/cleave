@@ -1,6 +1,7 @@
-# Builds and tests the portable Cleave.exe on GitHub's Windows machines.
+# Builds and tests Cleave on GitHub's Windows machines: the portable Cleave.exe
+# and the installer (Cleave-setup.exe, made with Inno Setup).
 #  - Every push to main: build + test, download from the run's "Artifacts".
-#  - Pushing a tag like v1.2.0: also publishes a Release with Cleave-portable.zip.
+#  - Pushing a tag like v1.2.0: also publishes a Release with both files.
 name: Build Cleave.exe
 on:
   workflow_dispatch:
@@ -52,13 +53,56 @@ jobs:
           Copy-Item -Recurse extension "release/Cleave/Browser Extension"
           Copy-Item PORTABLE-README.txt release/Cleave/README.txt
           Compress-Archive -Path release/Cleave -DestinationPath Cleave-portable.zip
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $v = python -c "import cleave; print(cleave.__version__)"
+          choco upgrade innosetup -y --no-progress | Out-Null
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$v" installer\Cleave.iss
+          if ($LASTEXITCODE -ne 0) { throw "the installer didn't build" }
+          Get-Item dist\Cleave-setup.exe | Format-List Name, Length
+      - name: Test the installer (install, start, uninstall)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\Cleave-setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "setup failed with exit code $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\Cleave"
+          foreach ($f in "Cleave.exe", "cleave-installed", "README.txt", "Browser Extension\manifest.json", "unins000.exe") {
+            if (-not (Test-Path "$app\$f")) { throw "$f wasn't installed" }
+          }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Cleave.lnk")) { throw "no Start menu shortcut" }
+          # a silent install starts Cleave, as an update does
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep -Seconds 1
+            try { $r = Invoke-RestMethod -Uri http://127.0.0.1:9614/api/ping -TimeoutSec 2; if ($r.app -eq "cleave") { $ok = $true; break } } catch {}
+          }
+          if (-not $ok) { throw "the installed Cleave didn't start" }
+          if (Test-Path "$app\Cleave Data") { throw "the installed copy used a portable data folder" }
+          if (-not (Test-Path "$env:APPDATA\Cleave")) { throw "no data folder in %APPDATA%\Cleave" }
+          Write-Host "Installed, started, data in %APPDATA%\Cleave"
+          # uninstall closes Cleave itself (Cleave.exe --quit) and removes the files
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          foreach ($i in 1..40) { if (-not (Test-Path "$app\Cleave.exe")) { break }; Start-Sleep -Seconds 1 }
+          if (Test-Path "$app\Cleave.exe") { throw "uninstall left Cleave.exe behind" }
+          Start-Sleep -Seconds 2
+          if (Get-Process -Name Cleave -ErrorAction SilentlyContinue) { throw "Cleave was still running after uninstall" }
+          if (Test-Path "$app") { Get-ChildItem -Recurse $app | Format-List FullName }
+          Write-Host "Uninstalled cleanly"
       - uses: actions/upload-artifact@v4
         with:
           name: Cleave-portable
           path: release/Cleave
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cleave-setup
+          path: dist/Cleave-setup.exe
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Cleave-portable.zip
+          files: |
+            Cleave-portable.zip
+            dist/Cleave-setup.exe
           generate_release_notes: true
