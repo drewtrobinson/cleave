@@ -64,8 +64,11 @@ jobs:
           Get-Item dist\Cleave-setup.exe | Format-List Name, Length
       - name: Test the installer (install, start, uninstall)
         shell: pwsh
+        timeout-minutes: 8
         run: |
-          $p = Start-Process dist\Cleave-setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -PassThru -Wait
+          # wait for the setup process only: -Wait would also wait for the Cleave it starts
+          $p = Start-Process dist\Cleave-setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -PassThru
+          if (-not $p.WaitForExit(180000)) { throw "setup didn't finish within 3 minutes" }
           if ($p.ExitCode -ne 0) { throw "setup failed with exit code $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Cleave"
           foreach ($f in "Cleave.exe", "cleave-installed", "README.txt", "Browser Extension\manifest.json", "unins000.exe") {
@@ -83,8 +86,9 @@ jobs:
           if (-not (Test-Path "$env:APPDATA\Cleave")) { throw "no data folder in %APPDATA%\Cleave" }
           Write-Host "Installed, started, data in %APPDATA%\Cleave"
           # uninstall closes Cleave itself (Cleave.exe --quit) and removes the files
-          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
-          foreach ($i in 1..40) { if (-not (Test-Path "$app\Cleave.exe")) { break }; Start-Sleep -Seconds 1 }
+          $u = Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+          $u.WaitForExit(60000) | Out-Null   # it hands over to a copy of itself, so also wait for the files to go
+          foreach ($i in 1..60) { if (-not (Test-Path "$app\Cleave.exe")) { break }; Start-Sleep -Seconds 1 }
           if (Test-Path "$app\Cleave.exe") { throw "uninstall left Cleave.exe behind" }
           Start-Sleep -Seconds 2
           if (Get-Process -Name Cleave -ErrorAction SilentlyContinue) { throw "Cleave was still running after uninstall" }
