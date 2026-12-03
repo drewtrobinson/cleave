@@ -2,6 +2,10 @@
 # and the installer (Cleave-setup.exe, made with Inno Setup).
 #  - Every push to main: build + test, download from the run's "Artifacts".
 #  - Pushing a tag like v1.2.0: also publishes a Release with both files.
+#  - Code signing (SignPath Foundation): on tag builds, once the repository variable
+#    SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN are set, Cleave.exe
+#    and Cleave-setup.exe are sent to SignPath and wait for a person to approve.
+#    Without them, builds are unsigned as before. See CODE_SIGNING_POLICY.md.
 name: Build Cleave.exe
 on:
   workflow_dispatch:
@@ -10,12 +14,15 @@ on:
     tags: ["v*"]
 permissions:
   contents: write   # needed to publish Releases
+  actions: read     # SignPath reads the build's details and the uploaded files
+env:
+  SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' }}
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install build tools
@@ -46,6 +53,42 @@ jobs:
           if (-not (Test-Path "dist/Cleave Data")) { throw "Cleave Data folder was not created next to the exe" }
           Remove-Item -Recurse -Force "dist/Cleave Data"
           Write-Host "Cleave.exe started in the tray, answered on port 9614 and stopped cleanly"
+      - name: Read the version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = python -c "import cleave; print(cleave.__version__)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Upload Cleave.exe for signing
+        if: env.SIGN == 'true'
+        id: unsigned-exe
+        uses: actions/upload-artifact@v5
+        with:
+          name: unsigned-Cleave.exe
+          path: dist/Cleave.exe
+      - name: Sign Cleave.exe (SignPath, approved by hand)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'cleave' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: cleave-exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.ver.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed-exe
+      - name: Use the signed Cleave.exe
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item signed-exe/Cleave.exe dist/Cleave.exe -Force
+          $s = Get-AuthenticodeSignature dist/Cleave.exe
+          if ($s.Status -ne "Valid") { throw "Cleave.exe isn't validly signed: $($s.Status)" }
+          $s.SignerCertificate | Format-List Subject, NotAfter
       - name: Assemble portable folder
         shell: pwsh
         run: |
@@ -53,16 +96,47 @@ jobs:
           Copy-Item dist/Cleave.exe release/Cleave/
           Copy-Item -Recurse extension "release/Cleave/Browser Extension"
           Copy-Item PORTABLE-README.txt release/Cleave/README.txt
+          Copy-Item LICENSE release/Cleave/LICENSE.txt
+          Copy-Item PRIVACY.txt release/Cleave/
           Compress-Archive -Path release/Cleave -DestinationPath Cleave-portable.zip
       - name: Build the installer
         shell: pwsh
         run: |
-          $v = python -c "import cleave; print(cleave.__version__)"
+          $v = "${{ steps.ver.outputs.version }}"
           choco upgrade innosetup -y --no-progress | Out-Null
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           & $iscc "/DAppVersion=$v" installer\Cleave.iss
           if ($LASTEXITCODE -ne 0) { throw "the installer didn't build" }
           Get-Item dist\Cleave-setup.exe | Format-List Name, Length
+      - name: Upload the installer for signing
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v5
+        with:
+          name: unsigned-Cleave-setup.exe
+          path: dist/Cleave-setup.exe
+      - name: Sign the installer (SignPath, approved by hand)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'cleave' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: cleave-setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.ver.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed-setup
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item signed-setup/Cleave-setup.exe dist/Cleave-setup.exe -Force
+          $s = Get-AuthenticodeSignature dist/Cleave-setup.exe
+          if ($s.Status -ne "Valid") { throw "Cleave-setup.exe isn't validly signed: $($s.Status)" }
       - name: Test the installer (install, start, uninstall)
         shell: pwsh
         timeout-minutes: 8
@@ -72,7 +146,7 @@ jobs:
           if (-not $p.WaitForExit(180000)) { throw "setup didn't finish within 3 minutes" }
           if ($p.ExitCode -ne 0) { throw "setup failed with exit code $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Cleave"
-          foreach ($f in "Cleave.exe", "cleave-installed", "README.txt", "Browser Extension\manifest.json", "unins000.exe") {
+          foreach ($f in "Cleave.exe", "cleave-installed", "README.txt", "LICENSE.txt", "PRIVACY.txt", "Browser Extension\manifest.json", "unins000.exe") {
             if (-not (Test-Path "$app\$f")) { throw "$f wasn't installed" }
           }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Cleave.lnk")) { throw "no Start menu shortcut" }
@@ -95,11 +169,11 @@ jobs:
           if (Get-Process -Name Cleave -ErrorAction SilentlyContinue) { throw "Cleave was still running after uninstall" }
           if (Test-Path "$app") { Get-ChildItem -Recurse $app | Format-List FullName }
           Write-Host "Uninstalled cleanly"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Cleave-portable
           path: release/Cleave
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Cleave-setup
           path: dist/Cleave-setup.exe
