@@ -37,6 +37,11 @@ Browser extension (Chrome, Edge, Brave)
   running. Click the extension's icon to download videos playing on a page,
   or right-click a page > "Download all links with Cleave".
 
+New in 1.6.1
+  - HTTPS certificates are now checked by Windows, the way your browser does.
+    This fixes "CERTIFICATE_VERIFY_FAILED" when checking for updates or
+    downloading on some PCs.
+
 New in 1.6
   - There's now also an installer, Cleave-setup.exe, for a normal Start menu
     install with an uninstaller. This portable version keeps working as before.

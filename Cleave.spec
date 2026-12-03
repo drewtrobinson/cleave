@@ -12,7 +12,8 @@ a = Analysis(
         ("cleave/cleave.ico", "cleave"),
         ("cleave/icon.png", "cleave"),
     ],
-    hiddenimports=[backend, "PIL.Image", "PIL.PngImagePlugin"],
+    hiddenimports=[backend, "PIL.Image", "PIL.PngImagePlugin",
+                   "truststore", "truststore._api", "truststore._windows", "certifi"],
     excludes=["unittest", "pydoc", "doctest", "IPython", "numpy", "matplotlib"],
 )
 pyz = PYZ(a.pure)

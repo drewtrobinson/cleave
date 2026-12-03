@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cleave"
-version = "1.6.0"
+version = "1.6.1"
 description = "Cleave: a segmented, resumable download manager"
 readme = "README.md"
 requires-python = ">=3.9"
-dependencies = []
+dependencies = ["truststore>=0.9", "certifi"]
 
 [project.optional-dependencies]
 tray = ["pystray", "pillow"]
