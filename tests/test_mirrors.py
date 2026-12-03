@@ -175,19 +175,26 @@ class ConnectionLimitTests(unittest.TestCase):
         seen = []
         t = threading.Thread(target=lambda: seen.append(d.run()), daemon=True)
         t.start()
+        # wait until the turned-away requests have all come back and only the one allowed
+        # connection is left, so none still in flight gets refused after the limit lifts
         end = time.time() + 40
-        while time.time() < end and not (d.conn_cap is not None and d.conn_cap <= 3):
+        while time.time() < end and not (d.conn_cap == 1 and len(d._alive) == 1):
             time.sleep(0.05)
-        low = d.conn_cap
-        self.assertIsNotNone(low, "the server's limit should be noticed")
-        self.assertLessEqual(low, 3, "the extra connections should step aside")
+        self.assertEqual(d.conn_cap, 1, "the extra connections should step aside")
         self.assertIsNotNone(d.progress().conn_limit, "the card should say the server limits connections")
         self.cfg.max_conns = None   # the server now allows more
         self.cfg.peak = 0
-        t.join(120)
+        trace, t0 = [], time.time()
+        while t.is_alive() and time.time() - t0 < 120:
+            trace.append(f"{time.time() - t0:.1f}s cap={d.conn_cap} alive={len(d._alive)} "
+                         f"wait={d._probe_wait} since={time.monotonic() - d._cap_changed:.1f} "
+                         f"peak={self.cfg.peak}")
+            time.sleep(0.5)
+        t.join(5)
         self.assertTrue(seen, "download didn't finish")
         self.assertEqual(sha(seen[0]), self.cfg.sha256)
-        self.assertGreaterEqual(self.cfg.peak, low + 2, "Cleave should have added connections again")
+        self.assertGreaterEqual(self.cfg.peak, 3, "Cleave should have added connections again\n"
+                                + "\n".join(trace[:40]))
 
     def test_second_file_from_same_server(self):
         # the first download uses every connection the server allows, in long pieces,
