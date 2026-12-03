@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install build tools
-        run: python -m pip install pyinstaller pystray pillow cryptography
+        run: python -m pip install pyinstaller pystray pillow cryptography truststore certifi
       - name: Test
         run: python -m unittest tests.test_cleave tests.test_features tests.test_updates tests.test_mirrors -v
       - name: Build
@@ -34,7 +34,7 @@ jobs:
             Start-Sleep -Seconds 1
             try {
               $r = Invoke-RestMethod -Uri http://127.0.0.1:9614/api/ping -TimeoutSec 2
-              if ($r.app -eq "cleave") { $ok = $true; break }
+              if ($r.app -eq "cleave") { $ok = $true; $tlsmode = $r.tls; break }
             } catch {}
           }
           if (Test-Path "dist/Cleave Data") { Write-Host "Portable data folder created next to the exe" }
@@ -42,6 +42,7 @@ jobs:
           Get-Process -Name Cleave -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 3
           if (-not $ok) { throw "Cleave.exe did not start (no answer on port 9614)" }
+          if ($tlsmode -ne "system") { throw "Cleave.exe isn't using Windows to check certificates (got '$tlsmode')" }
           if (-not (Test-Path "dist/Cleave Data")) { throw "Cleave Data folder was not created next to the exe" }
           Remove-Item -Recurse -Force "dist/Cleave Data"
           Write-Host "Cleave.exe started in the tray, answered on port 9614 and stopped cleanly"
